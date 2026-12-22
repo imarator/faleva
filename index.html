@@ -44,7 +44,7 @@ const yaz=async(a,v)=>{const b=await db();return new Promise((k,r)=>{const t=b.t
 const coz=(k,b,ad)=>crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12),additionalData:new TextEncoder().encode(ad)},k,b.subarray(12));
 async function anahtar(p,s){
   const t=p.toLowerCase().replace(/[^a-z0-9]/g,''),h=await crypto.subtle.importKey('raw',new TextEncoder().encode(t),'PBKDF2',false,['deriveKey']);
-  const k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:hex(s.tuz),iterations:s.tur},h,{name:'AES-GCM',length:256},false,['decrypt']);
+  const k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:hex(s.tuz),iterations:s.tur},h,{name:'AES-GCM',length:256},true,['decrypt']);
   await coz(k,hex(s.dene),'dene');return k;
 }
 async function indir(s,ilerle){
@@ -70,14 +70,28 @@ async function ac(k,s){
 }
 const surum=async()=>{const r=await fetch('surum.json',{cache:'no-store'});if(!r.ok)throw Error('surum');return r.json()};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-let k,s;try{k=await oku('anahtar');s=await oku('surum')}catch(e){}
+// Anahtar ve sürüm iki yerde durur: localStorage ve IndexedDB. Biri kaybolursa öteki yeter.
+const sure=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(Error('süre')),ms))]);
+const sakla=async(a,y)=>{
+  try{if(a)localStorage.setItem('faleva-a',[...new Uint8Array(await crypto.subtle.exportKey('raw',a))].map(x=>x.toString(16).padStart(2,'0')).join(''));localStorage.setItem('faleva-s',JSON.stringify(y))}catch(e){}
+  try{if(a)await sure(yaz('anahtar',a),4000);await sure(yaz('surum',y),4000)}catch(e){}
+};
+let k,s;
+try{const h=localStorage.getItem('faleva-a');if(h)k=await crypto.subtle.importKey('raw',hex(h),'AES-GCM',true,['decrypt']);s=JSON.parse(localStorage.getItem('faleva-s'))}catch(e){}
+try{k=k||await sure(oku('anahtar'),4000);s=s||await sure(oku('surum'),4000)}catch(e){}
+if(k&&!s)try{s=await surum()}catch(e){}
 if(k&&s){
   try{
-    await ac(k,s);
+    try{await ac(k,s)}catch(e){
+      // Paket eksikse parola sormadan yeniden indir
+      $('kilit').hidden=false;$('il').hidden=false;dr('Kartlar yeniden indiriliyor…');
+      const y=await surum();await coz(k,hex(y.dene),'dene');await caches.delete(D);await indir(y,t=>$('il').value=t);await ac(k,y);s=y;
+    }
+    sakla(k.extractable?k:null,s);
     // İnternet varsa yeni sürümü arkada indir, sonraki açılışta kullanılır
-    surum().then(async y=>{if(y.v===s.v)return;await coz(k,hex(y.dene),'dene');await indir(y);await yaz('surum',y);const c=await caches.open(D),t=new Set([...y.p,...s.p].map(x=>new URL(x[0],location.href).href));for(const q of await c.keys())if(!t.has(q.url))await c.delete(q)}).catch(()=>{});
+    surum().then(async y=>{if(y.v===s.v)return;await coz(k,hex(y.dene),'dene');await indir(y);await sakla(null,y);const c=await caches.open(D),t=new Set([...y.p,...s.p].map(x=>new URL(x[0],location.href).href));for(const q of await c.keys())if(!t.has(q.url))await c.delete(q)}).catch(()=>{});
     return;
-  }catch(e){dr('Kayıtlı dosyalar okunamadı. İnternete bağlanıp parolayı yeniden gir.')}
+  }catch(e){$('il').hidden=true;dr(navigator.onLine?'Kayıtlı dosyalar okunamadı. Parolayı yeniden gir.':'Kart dosyaları eksik. İnternete bağlanıp uygulamayı yeniden aç.')}
 }
 $('kilit').hidden=false;
 if(navigator.standalone===false)$('kur').hidden=false;else $('f').hidden=false;
@@ -90,8 +104,8 @@ $('f').onsubmit=async e=>{
     $('pr').blur();$('f').hidden=true;$('il').hidden=false;dr('Kartlar bu cihaza indiriliyor…');
     try{navigator.storage?.persist?.()}catch(_){}
     await indir(y,t=>$('il').value=t);
-    await yaz('anahtar',a);await yaz('surum',y);
-    await navigator.serviceWorker?.ready;
+    await sakla(a,y);
+    try{await sure(navigator.serviceWorker.ready,5000)}catch(_){}
     await ac(a,y);
   }catch(x){$('f').hidden=false;$('il').hidden=true;dr('İndirme yarım kaldı. Yeniden dene, kaldığı yerden sürer.')}
   finally{b.disabled=false}
