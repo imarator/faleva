@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Faleva</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Faleva">
+<meta name="theme-color" content="#0A0E22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="simge-180.png">
+<link rel="icon" href="simge-192.png">
+<style id="kst">
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0A0E22;color:#FBF4E6;font:17px/1.5 system-ui,sans-serif}
+#kilit{width:min(400px,88vw);text-align:center;padding:24px 0}
+#kilit img{width:112px;height:112px;border-radius:26px}
+#kilit h1{font:400 38px Georgia,serif;color:#E3BF7A;margin:14px 0 6px}
+#kilit input{width:100%;box-sizing:border-box;height:54px;margin:18px 0 12px;border-radius:14px;border:1.5px solid #E3BF7A;background:#12183A;color:#FBF4E6;font:20px ui-monospace,monospace;text-align:center}
+#kilit button{width:100%;height:54px;border:0;border-radius:27px;background:#E3BF7A;color:#0A0E22;font:600 18px system-ui;cursor:pointer}
+#kilit button.i{background:none;color:#E3BF7A;margin-top:10px;font-weight:400;font-size:16px}
+#kilit ol{text-align:left;padding-left:24px}#kilit li{margin:8px 0}
+#kilit progress{width:100%;height:10px;accent-color:#E3BF7A}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="kilit" hidden>
+<img src="simge-192.png" alt=""><h1>Faleva</h1>
+<div id="kur" hidden><ol><li>Paylaş düğmesine dokun.</li><li>“Ana Ekrana Ekle”yi seç.</li><li>Ana ekrandaki Faleva simgesinden aç, parolayı orada gir.</li></ol><button class="i" id="burada">Kurmadan burada aç</button></div>
+<form id="f" hidden><label for="pr">Parola</label><input id="pr" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx"><button>Aç</button></form>
+<progress id="il" max="1" value="0" hidden></progress>
+<p id="dr" role="status"></p>
+</div>
+<script>
+(async()=>{
+const $=i=>document.getElementById(i),dr=t=>$('dr').textContent=t,D='faleva-paket';
+const hex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));
+const db=()=>new Promise((k,r)=>{const q=indexedDB.open('faleva',1);q.onupgradeneeded=()=>q.result.createObjectStore('a');q.onsuccess=()=>k(q.result);q.onerror=()=>r(q.error)});
+const oku=async a=>{const b=await db();return new Promise((k,r)=>{const q=b.transaction('a').objectStore('a').get(a);q.onsuccess=()=>k(q.result);q.onerror=()=>r(q.error)})};
+const yaz=async(a,v)=>{const b=await db();return new Promise((k,r)=>{const t=b.transaction('a','readwrite');t.objectStore('a').put(v,a);t.oncomplete=()=>k();t.onerror=()=>r(t.error)})};
+const coz=(k,b,ad)=>crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12),additionalData:new TextEncoder().encode(ad)},k,b.subarray(12));
+async function anahtar(p,s){
+  const t=p.toLowerCase().replace(/[^a-z0-9]/g,''),h=await crypto.subtle.importKey('raw',new TextEncoder().encode(t),'PBKDF2',false,['deriveKey']);
+  const k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:hex(s.tuz),iterations:s.tur},h,{name:'AES-GCM',length:256},false,['decrypt']);
+  await coz(k,hex(s.dene),'dene');return k;
+}
+async function indir(s,ilerle){
+  const c=await caches.open(D),top=s.p.reduce((a,x)=>a+x[1],0);let n=0;
+  for(const[ad,boy]of s.p){
+    if(!await c.match(ad)){const r=await fetch(ad);if(!r.ok)throw Error('indirme');const b=await r.arrayBuffer();if(b.byteLength!==boy)throw Error('eksik');await c.put(ad,new Response(b))}
+    n+=boy;ilerle&&ilerle(n/top);
+  }
+}
+async function ac(k,s){
+  const c=await caches.open(D),L=[];
+  for(let i=0;i<s.p.length;i++){const r=await c.match(s.p[i][0]);if(!r)throw Error('eksik');L.push(new Uint8Array(await coz(k,new Uint8Array(await r.arrayBuffer()),s.v+':'+i)))}
+  const b=new Uint8Array(L.reduce((a,x)=>a+x.length,0));let o=0;for(const x of L){b.set(x,o);o+=x.length}
+  const n=new DataView(b.buffer).getUint32(0),m=JSON.parse(new TextDecoder().decode(b.subarray(4,4+n))),U={};
+  for(const[ad,[i,l,t]]of Object.entries(m))if(ad!=='app.html')U[ad]=URL.createObjectURL(new Blob([b.subarray(4+n+i,4+n+i+l)],{type:t}));
+  window.__dosya=U;
+  const[i,l]=m['app.html'],h=new TextDecoder().decode(b.subarray(4+n+i,4+n+i+l)).replace(/@@([\w.]+)/g,(_,x)=>U[x]);
+  const y=new DOMParser().parseFromString(h,'text/html');
+  $('kst').remove();
+  for(const e of y.head.querySelectorAll('style'))document.head.append(document.adoptNode(e));
+  document.body.replaceChildren(...[...y.body.childNodes].map(e=>document.adoptNode(e)));
+  for(const e of[...document.body.querySelectorAll('script')]){const q=document.createElement('script');q.textContent=e.textContent;e.replaceWith(q)}
+}
+const surum=async()=>{const r=await fetch('surum.json',{cache:'no-store'});if(!r.ok)throw Error('surum');return r.json()};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+let k,s;try{k=await oku('anahtar');s=await oku('surum')}catch(e){}
+if(k&&s){
+  try{
+    await ac(k,s);
+    // İnternet varsa yeni sürümü arkada indir, sonraki açılışta kullanılır
+    surum().then(async y=>{if(y.v===s.v)return;await coz(k,hex(y.dene),'dene');await indir(y);await yaz('surum',y);const c=await caches.open(D),t=new Set([...y.p,...s.p].map(x=>new URL(x[0],location.href).href));for(const q of await c.keys())if(!t.has(q.url))await c.delete(q)}).catch(()=>{});
+    return;
+  }catch(e){dr('Kayıtlı dosyalar okunamadı. İnternete bağlanıp parolayı yeniden gir.')}
+}
+$('kilit').hidden=false;
+if(navigator.standalone===false)$('kur').hidden=false;else $('f').hidden=false;
+$('burada').onclick=()=>{$('kur').hidden=true;$('f').hidden=false};
+$('f').onsubmit=async e=>{
+  e.preventDefault();const b=$('f').querySelector('button');b.disabled=true;dr('Parola kontrol ediliyor…');
+  try{
+    let y;try{y=await surum()}catch(_){dr('İlk kurulum için internet gerekli.');return}
+    let a;try{a=await anahtar($('pr').value,y)}catch(_){dr('Parola yanlış.');return}
+    $('pr').blur();$('f').hidden=true;$('il').hidden=false;dr('Kartlar bu cihaza indiriliyor…');
+    try{navigator.storage?.persist?.()}catch(_){}
+    await indir(y,t=>$('il').value=t);
+    await yaz('anahtar',a);await yaz('surum',y);
+    await navigator.serviceWorker?.ready;
+    await ac(a,y);
+  }catch(x){$('f').hidden=false;$('il').hidden=true;dr('İndirme yarım kaldı. Yeniden dene, kaldığı yerden sürer.')}
+  finally{b.disabled=false}
+};
+})();
+</script>
+</body>
+</html>
